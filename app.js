@@ -4,16 +4,24 @@ import {
   DEFAULT_COL_WIDTHS,
   deleteCheck,
   deletePhoto,
+  deleteSale,
+  deleteWishlistItem,
   exportData,
   getCheck,
   getPhoto,
+  getSale,
   getSettings,
+  getWishlistItem,
   importData,
   listChecks,
+  listSales,
+  listWishlist,
   renameItem,
   saveCheck,
   savePhoto,
+  saveSale,
   saveSettings,
+  saveWishlistItem,
 } from "./db.js";
 import { BASES, UNITS, basisSummary, unitById, unitPrice } from "./units.js";
 
@@ -33,6 +41,10 @@ const DEFAULT_DIR = {
 
 let settings = null;
 let query = "";
+let saleQuery = "";
+let wishQuery = "";
+let saleStatusFilter = "all";
+let wishFilter = "tobuy";
 let storeFilter = "all";
 let categoryFilter = "all";
 let storeQuery = "";
@@ -179,7 +191,37 @@ function parseHash() {
   if (parts[0] === "new") return { name: "form" };
   if (parts[0] === "edit" && parts[1]) return { name: "form", id: decodeURIComponent(parts[1]) };
   if (parts[0] === "history" && parts[1]) return { name: "history", item: decodeURIComponent(parts[1]) };
+  if (parts[0] === "sales" && parts[1] === "new") return { name: "saleForm" };
+  if (parts[0] === "sales" && parts[1] === "edit" && parts[2]) {
+    return { name: "saleForm", id: decodeURIComponent(parts[2]) };
+  }
+  if (parts[0] === "sales") return { name: "sales" };
+  if (parts[0] === "wishlist" && parts[1] === "new") return { name: "wishForm" };
+  if (parts[0] === "wishlist" && parts[1] === "edit" && parts[2]) {
+    return { name: "wishForm", id: decodeURIComponent(parts[2]) };
+  }
+  if (parts[0] === "wishlist") return { name: "wishlist" };
   return { name: "home" };
+}
+
+function sectionTabs(active) {
+  const items = [
+    ["#/", "Prices", "prices"],
+    ["#/sales", "Sale Items", "sales"],
+    ["#/wishlist", "Things to Buy", "wishlist"],
+  ];
+  return `<nav class="section-tabs" aria-label="Sections">${items
+    .map(
+      ([href, label, key]) =>
+        `<a href="${href}" class="${active === key ? "active" : ""}">${label}</a>`
+    )
+    .join("")}</nav>`;
+}
+
+function backHref(route) {
+  if (route.name === "saleForm") return "#/sales";
+  if (route.name === "wishForm") return "#/wishlist";
+  return "#/";
 }
 
 function go(hash) {
@@ -262,15 +304,30 @@ function toggleChoiceCustom(select) {
 }
 
 function renderToolbar(route) {
-  const isForm = route.name === "form";
+  const isForm = route.name === "form" || route.name === "saleForm" || route.name === "wishForm";
   const isSettings = route.name === "settings";
   const isAbout = route.name === "about";
+  const isList = route.name === "home" || route.name === "sales" || route.name === "wishlist";
+  const formId =
+    route.name === "form"
+      ? "priceForm"
+      : route.name === "saleForm"
+        ? "saleForm"
+        : route.name === "wishForm"
+          ? "wishlistForm"
+          : "settingsForm";
+  const add =
+    route.name === "sales" || route.name === "saleForm"
+      ? { href: "#/sales/new", label: "Add sale", fresh: route.name === "saleForm" && !route.id }
+      : route.name === "wishlist" || route.name === "wishForm"
+        ? { href: "#/wishlist/new", label: "Add item", fresh: route.name === "wishForm" && !route.id }
+        : { href: "#/new", label: "Add price", fresh: route.name === "form" && !route.id };
   toolbar.innerHTML = `
     <nav class="app-toolbar-inner" aria-label="App">
       ${
-        route.name === "home"
+        isList
           ? ""
-          : `<button class="icon-btn" type="button" data-go="#/" aria-label="Back" title="Back">
+          : `<button class="icon-btn" type="button" data-go="${backHref(route)}" aria-label="Back" title="Back">
               <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M15.4 7.4 14 6l-6 6 6 6 1.4-1.4L10.8 12z"/></svg>
             </button>`
       }
@@ -283,7 +340,7 @@ function renderToolbar(route) {
       </button>
       ${
         isForm || isSettings
-          ? `<button class="primary compact" type="submit" form="${isForm ? "priceForm" : "settingsForm"}">Save</button>`
+          ? `<button class="primary compact" type="submit" form="${formId}">Save</button>`
           : ""
       }
       <span class="toolbar-spacer"></span>
@@ -297,7 +354,7 @@ function renderToolbar(route) {
           <path fill="currentColor" d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.1 7.1 0 0 0-1.63-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54c-.59.24-1.13.56-1.63.94l-2.39-.96a.5.5 0 0 0-.6.22L2.77 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94L2.89 14.52a.5.5 0 0 0-.12.64l1.92 3.32c.14.24.43.34.69.22l2.39-.96c.5.38 1.04.7 1.63.94l.36 2.54c.05.24.26.42.5.42h3.84c.24 0 .45-.18.5-.42l.36-2.54c.59-.24 1.13-.56 1.63-.94l2.39.96c.26.12.55.02.69-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58ZM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2Z"/>
         </svg>
       </button>
-      <button class="primary compact" type="button" data-go="#/new" ${isForm && !route.id ? "disabled" : ""}>Add price</button>
+      <button class="primary compact" type="button" data-go="${add.href}" ${add.fresh ? "disabled" : ""}>${add.label}</button>
     </nav>
     ${route.name === "home" && homeMeta.hasPrices ? homeToolsHtml() : ""}
   `;
@@ -665,6 +722,7 @@ async function renderHome({ keepScroll = false, partial = false } = {}) {
 
   app.innerHTML = checks.length
     ? `
+      ${sectionTabs("prices")}
       ${showing}
       <div class="table-wrap">
         <table class="prices">
@@ -682,6 +740,7 @@ async function renderHome({ keepScroll = false, partial = false } = {}) {
       </div>
     `
     : `
+      ${sectionTabs("prices")}
       <section class="empty">
         <h1>No prices yet</h1>
         <p>Add the price you paid, the store, and the pack size. A 350 g bag and a 1 kg bag of the same item are compared per 100 g (or whatever basis you pick in Settings).</p>
@@ -1141,7 +1200,7 @@ async function renderSettings() {
       ${fold(
         "settings:backup",
         "Phone and Mac",
-        `<p class="hint">There is no live link between your phone and this Mac. Export a backup here, then import that file in the other browser. The backup includes photos. Import replaces prices on the device that imports it. CSV is the table only, without photos.</p>
+        `<p class="hint">There is no live link between your phone and this Mac. Export a backup here, then import that file in the other browser. The backup includes photos, Sale Items, and Things to Buy. Import replaces prices on the device that imports it. A backup that includes Sale Items or Things to Buy also replaces those sections. An older backup leaves them as they are. CSV is the price table only, without photos.</p>
         <div class="footer-links">
           <button class="ghost" type="button" id="exportBtn">Export backup</button>
           <button class="ghost" type="button" id="exportCsv">Export CSV</button>
@@ -1272,6 +1331,444 @@ async function exportCsv() {
   download(`vs-price-tracker-${todayIso()}.csv`, new Blob([lines.join("\n")], { type: "text/csv" }));
 }
 
+function safeUrl(value) {
+  const text = String(value || "").trim();
+  return /^https?:\/\//i.test(text) ? text : "";
+}
+
+function linkHtml(value) {
+  const href = safeUrl(value);
+  if (!href) return "";
+  return `<a class="deal-link" href="${escapeAttr(href)}" target="_blank" rel="noopener noreferrer">Link</a>`;
+}
+
+function optionalMoney(raw) {
+  const text = String(raw ?? "").trim();
+  if (!text) return { ok: true, value: null };
+  const number = Number(text);
+  if (!Number.isFinite(number) || number < 0) return { ok: false, value: null };
+  return { ok: true, value: number };
+}
+
+function dayDiff(fromIso, toIso) {
+  const from = Date.parse(`${fromIso}T00:00:00`);
+  const to = Date.parse(`${toIso}T00:00:00`);
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return null;
+  return Math.round((to - from) / 86400000);
+}
+
+function saleStatus(row, today = todayIso()) {
+  if (row.saleStart && today < row.saleStart) return "upcoming";
+  if (row.saleEnd && today > row.saleEnd) return "expired";
+  return "active";
+}
+
+function saleStatusLabel(row) {
+  const status = saleStatus(row);
+  if (status === "upcoming") return "Upcoming";
+  if (status === "expired") return "Expired";
+  const left = dayDiff(todayIso(), row.saleEnd);
+  if (left === 0) return "Ends today";
+  if (left > 0) return `${left} day${left === 1 ? "" : "s"} left`;
+  return "Active";
+}
+
+function discountLabel(row) {
+  if (row.salePrice == null || row.regularPrice == null) return "";
+  const sale = Number(row.salePrice);
+  const regular = Number(row.regularPrice);
+  if (!Number.isFinite(sale) || !Number.isFinite(regular) || !(regular > 0)) return "";
+  const pct = ((regular - sale) / regular) * 100;
+  const digits = Math.abs(pct) >= 10 || Number.isInteger(pct) ? 0 : 1;
+  return `${pct.toFixed(digits)}% off`;
+}
+
+function choiceField(key, label, names, selected, noneLabel, newLabel, placeholder) {
+  return `<div>
+    <label class="field">${label}
+      <select name="${key}Pick" data-choice="${key}">${choiceOptions(names, selected || "", noneLabel, newLabel)}</select>
+    </label>
+    ${clearable(
+      `<input class="choice-custom" name="${key}Custom" placeholder="${escapeAttr(placeholder)}" autocomplete="off" value="${escapeAttr(choiceCustomValue(names, selected || ""))}" />`,
+      choiceHidden(names, selected || "")
+    )}
+  </div>`;
+}
+
+async function pickerNames() {
+  const checks = await listChecks();
+  const sales = await listSales();
+  const wishes = await listWishlist();
+  const rows = [...checks, ...sales, ...wishes];
+  return {
+    stores: knownStores(rows).sort((a, b) => a.localeCompare(b)),
+    categories: knownCategories(rows).sort((a, b) => a.localeCompare(b)),
+  };
+}
+
+async function startImageSession(existing, kind) {
+  if (session?.previewUrl && session.previewOwned) URL.revokeObjectURL(session.previewUrl);
+  const previewUrl = existing ? await photoUrl(existing.id) : null;
+  session = {
+    kind,
+    id: existing?.id || null,
+    photoBlob: null,
+    removePhoto: false,
+    previewUrl,
+    previewOwned: false,
+    record: existing,
+  };
+  return previewUrl;
+}
+
+function photoPickerHtml(previewUrl, addLabel) {
+  return `<div class="photo-picker">
+    <div id="photoPreview">
+      ${previewUrl ? photoOpenHtml(previewUrl, "photo-frame") : `<div class="photo-fallback">No photo</div>`}
+    </div>
+    <div class="footer-links">
+      <label class="ghost file-btn">${addLabel}<input id="photoInput" type="file" accept="image/*" /></label>
+      <button class="ghost" type="button" id="removePhoto" ${previewUrl ? "" : "hidden"}>Remove image</button>
+    </div>
+  </div>`;
+}
+
+async function saveSessionPhoto(id) {
+  if (session?.photoBlob) await savePhoto(id, session.photoBlob);
+  else if (session?.removePhoto) await deletePhoto(id);
+  photoUrls.delete(id);
+}
+
+function matchesDeal(row, q) {
+  if (!q) return true;
+  return [row.item, row.store, row.category, row.notes].join(" ").toLowerCase().includes(q);
+}
+
+async function renderSales() {
+  const stamp = routeToken;
+  const sales = await listSales();
+  if (stamp !== routeToken) return;
+  const q = saleQuery.trim().toLowerCase();
+  const rank = { active: 0, upcoming: 1, expired: 2 };
+  const filtered = sales
+    .filter((row) => {
+      if (saleStatusFilter !== "all" && saleStatus(row) !== saleStatusFilter) return false;
+      return matchesDeal(row, q);
+    })
+    .sort((a, b) => {
+      const status = rank[saleStatus(a)] - rank[saleStatus(b)];
+      if (status) return status;
+      return String(a.saleEnd || "").localeCompare(String(b.saleEnd || "")) || String(a.item || "").localeCompare(String(b.item || ""));
+    });
+  const thumbs = new Map();
+  await Promise.all(filtered.map(async (row) => thumbs.set(row.id, await photoUrl(row.id))));
+  if (stamp !== routeToken) return;
+
+  const cards = filtered
+    .map((row) => {
+      const currency = row.currency || settings.currency;
+      const status = saleStatus(row);
+      const thumb = thumbs.get(row.id);
+      const salePrice = row.salePrice == null ? "—" : formatMoney(row.salePrice, currency);
+      const regular = row.regularPrice == null ? "" : formatMoney(row.regularPrice, currency);
+      const discount = discountLabel(row);
+      return `<article class="deal-card ${status === "expired" ? "is-expired" : ""}" data-sale-open="${escapeAttr(row.id)}">
+        ${thumb ? photoOpenHtml(thumb, "thumb") : `<span class="thumb-fallback" aria-hidden="true">%</span>`}
+        <div class="deal-copy">
+          <strong>${escapeHtml(row.item)}</strong>
+          <span class="meta">${row.store ? escapeHtml(row.store) : "No store"}${row.category ? ` · ${escapeHtml(row.category)}` : ""}</span>
+          <span class="deal-price">${salePrice}${regular ? ` <span class="was">${regular}</span>` : ""}${discount ? ` <span class="badge">${escapeHtml(discount)}</span>` : ""}</span>
+          <span class="meta">${prettyDate(row.saleStart)} – ${prettyDate(row.saleEnd)}</span>
+          <span class="badge ${status === "active" ? "badge-target" : ""}">${escapeHtml(saleStatusLabel(row))}</span>
+          ${linkHtml(row.link)}
+          ${row.notes ? `<span class="meta">${escapeHtml(row.notes)}</span>` : ""}
+        </div>
+      </article>`;
+    })
+    .join("");
+
+  app.innerHTML = `
+    ${sectionTabs("sales")}
+    <h1 class="page-title">Sale Items</h1>
+    ${
+      sales.length
+        ? `${clearable(`<input class="search" id="saleSearch" type="search" placeholder="Search sales" value="${escapeAttr(saleQuery)}" autocomplete="off" />`)}
+          <label class="filter-field">Status
+            <select id="saleStatusFilter">
+              ${["all", "active", "upcoming", "expired"]
+                .map(
+                  (value) =>
+                    `<option value="${value}" ${saleStatusFilter === value ? "selected" : ""}>${value === "all" ? "All" : value[0].toUpperCase() + value.slice(1)}</option>`
+                )
+                .join("")}
+            </select>
+          </label>
+          <p class="count-line">${filtered.length === sales.length ? `${sales.length} sale${sales.length === 1 ? "" : "s"}` : `${filtered.length} of ${sales.length}`}</p>
+          <div class="deal-list">${cards || `<p class="hint">No sales match.</p>`}</div>`
+        : `<section class="empty">
+            <h1>No sale items yet</h1>
+            <p>Add a sale with its start and end dates. A screenshot is optional.</p>
+            <button class="primary" type="button" data-go="#/sales/new">Add sale</button>
+          </section>`
+    }
+  `;
+  window.scrollTo(0, 0);
+}
+
+async function renderSaleForm(route) {
+  const stamp = routeToken;
+  const existing = route.id ? await getSale(route.id) : null;
+  if (stamp !== routeToken) return;
+  if (route.id && !existing) {
+    go("#/sales");
+    return;
+  }
+  const previewUrl = await startImageSession(existing, "sale");
+  if (stamp !== routeToken) return;
+  const value = existing || {};
+  const names = await pickerNames();
+  if (stamp !== routeToken) return;
+  const currency = value.currency || settings.currency;
+  app.innerHTML = `
+    <h1 class="page-title">${existing ? "Edit sale" : "Add sale"}</h1>
+    <form id="saleForm" class="form">
+      <p id="formError" class="form-error" hidden></p>
+      ${photoPickerHtml(previewUrl, "Add screenshot")}
+      <label>Item name
+        ${clearable(`<input name="item" required value="${escapeAttr(value.item || "")}" placeholder="Coffee beans" autocomplete="off" />`)}
+      </label>
+      <div class="row">
+        ${choiceField("store", "Store", names.stores, value.store || "", "No store", "New store…", "New store")}
+        ${choiceField("category", "Category", names.categories, value.category || "", "No category", "New category…", "New category")}
+      </div>
+      <div class="row">
+        <label>Sale price
+          ${clearable(`<input name="salePrice" type="number" inputmode="decimal" min="0" step="any" value="${value.salePrice ?? ""}" placeholder="Optional" />`)}
+        </label>
+        <label>Currency
+          <select name="currency">${currencyOptions(currency)}</select>
+        </label>
+      </div>
+      <label>Regular price
+        ${clearable(`<input name="regularPrice" type="number" inputmode="decimal" min="0" step="any" value="${value.regularPrice ?? ""}" placeholder="Optional" />`)}
+      </label>
+      <div class="row">
+        <label>Sale start
+          ${clearable(`<input name="saleStart" type="date" required value="${escapeAttr(value.saleStart || todayIso())}" />`)}
+        </label>
+        <label>Sale end
+          ${clearable(`<input name="saleEnd" type="date" required value="${escapeAttr(value.saleEnd || todayIso())}" />`)}
+        </label>
+      </div>
+      <label>Link
+        ${clearable(`<input name="link" type="url" inputmode="url" value="${escapeAttr(value.link || "")}" placeholder="https://" autocomplete="off" />`)}
+      </label>
+      <label>Notes
+        ${clearable(`<textarea name="notes" placeholder="Optional">${escapeHtml(value.notes || "")}</textarea>`)}
+      </label>
+      <div class="form-actions">
+        <button class="primary" type="submit">Save</button>
+        ${existing ? `<button class="danger" type="button" id="deleteSale">Delete</button>` : ""}
+      </div>
+    </form>
+  `;
+  window.scrollTo(0, 0);
+}
+
+function readSaleForm(form) {
+  const data = new FormData(form);
+  return {
+    item: String(data.get("item") || "").trim(),
+    store: resolveChoice(form, "store"),
+    category: resolveChoice(form, "category"),
+    salePrice: optionalMoney(data.get("salePrice")),
+    regularPrice: optionalMoney(data.get("regularPrice")),
+    currency: String(data.get("currency") || settings.currency),
+    saleStart: String(data.get("saleStart") || ""),
+    saleEnd: String(data.get("saleEnd") || ""),
+    link: String(data.get("link") || "").trim(),
+    notes: String(data.get("notes") || "").trim(),
+  };
+}
+
+async function renderWishlist() {
+  const stamp = routeToken;
+  const items = await listWishlist();
+  if (stamp !== routeToken) return;
+  const q = wishQuery.trim().toLowerCase();
+  const priorityRank = { High: 0, Medium: 1, Low: 2 };
+  const filtered = items
+    .filter((row) => {
+      if (wishFilter === "tobuy" && row.purchased) return false;
+      if (wishFilter === "purchased" && !row.purchased) return false;
+      return matchesDeal(row, q);
+    })
+    .sort((a, b) => {
+      const bought = Number(Boolean(a.purchased)) - Number(Boolean(b.purchased));
+      if (bought) return bought;
+      const priority = (priorityRank[a.priority] ?? 1) - (priorityRank[b.priority] ?? 1);
+      if (priority) return priority;
+      return String(a.item || "").localeCompare(String(b.item || ""));
+    });
+  const thumbs = new Map();
+  await Promise.all(filtered.map(async (row) => thumbs.set(row.id, await photoUrl(row.id))));
+  if (stamp !== routeToken) return;
+
+  const totals = new Map();
+  for (const row of filtered) {
+    if (row.purchased || row.price == null || !Number.isFinite(Number(row.price))) continue;
+    const currency = row.currency || settings.currency;
+    const qty = Number(row.quantity) > 0 ? Number(row.quantity) : 1;
+    totals.set(currency, (totals.get(currency) || 0) + Number(row.price) * qty);
+  }
+  const totalText = [...totals.entries()]
+    .map(([currency, amount]) => formatMoney(amount, currency))
+    .join(" · ");
+
+  const cards = filtered
+    .map((row) => {
+      const currency = row.currency || settings.currency;
+      const qty = Number(row.quantity) > 0 ? Number(row.quantity) : 1;
+      const thumb = thumbs.get(row.id);
+      const price = row.price == null ? "—" : formatMoney(row.price, currency);
+      const total = row.price == null ? "" : formatMoney(Number(row.price) * qty, currency);
+      return `<article class="deal-card ${row.purchased ? "is-purchased" : ""}" data-wish-open="${escapeAttr(row.id)}">
+        <label class="wish-check">
+          <input type="checkbox" data-wish-bought="${escapeAttr(row.id)}" ${row.purchased ? "checked" : ""} aria-label="Purchased" />
+        </label>
+        ${thumb ? photoOpenHtml(thumb, "thumb") : `<span class="thumb-fallback" aria-hidden="true">+</span>`}
+        <div class="deal-copy">
+          <strong>${escapeHtml(row.item)}</strong>
+          <span class="meta">${row.store ? escapeHtml(row.store) : "No store"}${row.category ? ` · ${escapeHtml(row.category)}` : ""}</span>
+          <span class="deal-price">${price} × ${qty}${total ? ` = ${total}` : ""}</span>
+          <span class="meta">${escapeHtml(row.priority || "Medium")}${row.targetDate ? ` · ${prettyDate(row.targetDate)}` : ""}</span>
+          ${linkHtml(row.link)}
+          ${row.notes ? `<span class="meta">${escapeHtml(row.notes)}</span>` : ""}
+        </div>
+      </article>`;
+    })
+    .join("");
+
+  app.innerHTML = `
+    ${sectionTabs("wishlist")}
+    <h1 class="page-title">Things to Buy</h1>
+    ${
+      items.length
+        ? `${clearable(`<input class="search" id="wishSearch" type="search" placeholder="Search things to buy" value="${escapeAttr(wishQuery)}" autocomplete="off" />`)}
+          <label class="filter-field">Show
+            <select id="wishFilter">
+              <option value="tobuy" ${wishFilter === "tobuy" ? "selected" : ""}>To buy</option>
+              <option value="purchased" ${wishFilter === "purchased" ? "selected" : ""}>Purchased</option>
+              <option value="all" ${wishFilter === "all" ? "selected" : ""}>All</option>
+            </select>
+          </label>
+          ${totalText ? `<p class="count-line">To buy total: ${escapeHtml(totalText)}</p>` : ""}
+          <p class="count-line">${filtered.length === items.length ? `${items.length} item${items.length === 1 ? "" : "s"}` : `${filtered.length} of ${items.length}`}</p>
+          <div class="deal-list">${cards || `<p class="hint">No items match.</p>`}</div>`
+        : `<section class="empty">
+            <h1>Nothing to buy yet</h1>
+            <p>Add an item with an optional image, store, and price.</p>
+            <button class="primary" type="button" data-go="#/wishlist/new">Add item</button>
+          </section>`
+    }
+  `;
+  window.scrollTo(0, 0);
+}
+
+async function renderWishForm(route) {
+  const stamp = routeToken;
+  const existing = route.id ? await getWishlistItem(route.id) : null;
+  if (stamp !== routeToken) return;
+  if (route.id && !existing) {
+    go("#/wishlist");
+    return;
+  }
+  const previewUrl = await startImageSession(existing, "wishlist");
+  if (stamp !== routeToken) return;
+  const value = existing || {};
+  const names = await pickerNames();
+  if (stamp !== routeToken) return;
+  const currency = value.currency || settings.currency;
+  const priority = ["Low", "Medium", "High"].includes(value.priority) ? value.priority : "Medium";
+  app.innerHTML = `
+    <h1 class="page-title">${existing ? "Edit item" : "Add item"}</h1>
+    <form id="wishlistForm" class="form">
+      <p id="formError" class="form-error" hidden></p>
+      ${photoPickerHtml(previewUrl, "Add image")}
+      <label>Item name
+        ${clearable(`<input name="item" required value="${escapeAttr(value.item || "")}" placeholder="Rice cooker" autocomplete="off" />`)}
+      </label>
+      <div class="row">
+        ${choiceField("store", "Store", names.stores, value.store || "", "No store", "New store…", "New store")}
+        ${choiceField("category", "Category", names.categories, value.category || "", "No category", "New category…", "New category")}
+      </div>
+      <div class="row">
+        <label>Price
+          ${clearable(`<input name="price" type="number" inputmode="decimal" min="0" step="any" value="${value.price ?? ""}" placeholder="Optional" />`)}
+        </label>
+        <label>Currency
+          <select name="currency">${currencyOptions(currency)}</select>
+        </label>
+      </div>
+      <div class="row">
+        <label>Quantity
+          ${clearable(`<input name="quantity" type="number" inputmode="numeric" min="1" step="1" value="${value.quantity ?? 1}" />`)}
+        </label>
+        <label>Priority
+          <select name="priority">
+            ${["Low", "Medium", "High"]
+              .map((name) => `<option value="${name}" ${priority === name ? "selected" : ""}>${name}</option>`)
+              .join("")}
+          </select>
+        </label>
+      </div>
+      <label>Target date
+        ${clearable(`<input name="targetDate" type="date" value="${escapeAttr(value.targetDate || "")}" />`)}
+      </label>
+      <label>Link
+        ${clearable(`<input name="link" type="url" inputmode="url" value="${escapeAttr(value.link || "")}" placeholder="https://" autocomplete="off" />`)}
+      </label>
+      <label>Notes
+        ${clearable(`<textarea name="notes" placeholder="Optional">${escapeHtml(value.notes || "")}</textarea>`)}
+      </label>
+      <label class="check-row">
+        <input name="purchased" type="checkbox" ${value.purchased ? "checked" : ""} />
+        Purchased
+      </label>
+      <div class="form-actions">
+        <button class="primary" type="submit">Save</button>
+        ${existing ? `<button class="danger" type="button" id="deleteWish">Delete</button>` : ""}
+      </div>
+    </form>
+  `;
+  window.scrollTo(0, 0);
+}
+
+function readWishForm(form) {
+  const data = new FormData(form);
+  const quantity = Number(String(data.get("quantity") ?? "").trim());
+  return {
+    item: String(data.get("item") || "").trim(),
+    store: resolveChoice(form, "store"),
+    category: resolveChoice(form, "category"),
+    price: optionalMoney(data.get("price")),
+    currency: String(data.get("currency") || settings.currency),
+    quantity,
+    priority: String(data.get("priority") || "Medium"),
+    targetDate: String(data.get("targetDate") || ""),
+    link: String(data.get("link") || "").trim(),
+    notes: String(data.get("notes") || "").trim(),
+    purchased: form.purchased?.checked === true,
+  };
+}
+
+async function renameStoredField(listFn, saveFn, field, prev, next) {
+  const rows = await listFn();
+  for (const row of rows) {
+    if (row[field] === prev) await saveFn({ ...row, [field]: next });
+  }
+}
+
 async function route() {
   closeLightbox();
   const token = ++routeToken;
@@ -1286,6 +1783,10 @@ async function route() {
     else if (current.name === "settings") await renderSettings();
     else if (current.name === "about") renderAbout();
     else if (current.name === "history") await renderHistory(current);
+    else if (current.name === "sales") await renderSales();
+    else if (current.name === "saleForm") await renderSaleForm(current);
+    else if (current.name === "wishlist") await renderWishlist();
+    else if (current.name === "wishForm") await renderWishForm(current);
     else await renderForm(current);
   } catch (error) {
     console.error(error);
@@ -1509,6 +2010,26 @@ document.querySelector("#shell").addEventListener("click", async (event) => {
     return;
   }
 
+  if (event.target.id === "deleteSale" && session?.kind === "sale" && session.id) {
+    const name = app.querySelector("#saleForm [name=item]")?.value?.trim() || "this sale";
+    if (!confirm(`Delete “${name}”?`)) return;
+    await deleteSale(session.id);
+    photoUrls.delete(session.id);
+    session = null;
+    go("#/sales");
+    return;
+  }
+
+  if (event.target.id === "deleteWish" && session?.kind === "wishlist" && session.id) {
+    const name = app.querySelector("#wishlistForm [name=item]")?.value?.trim() || "this item";
+    if (!confirm(`Delete “${name}”?`)) return;
+    await deleteWishlistItem(session.id);
+    photoUrls.delete(session.id);
+    session = null;
+    go("#/wishlist");
+    return;
+  }
+
   if (event.target.id === "exportBtn") {
     const data = await exportData();
     download(
@@ -1526,6 +2047,18 @@ document.querySelector("#shell").addEventListener("click", async (event) => {
   const editId = event.target.closest("[data-edit]")?.dataset.edit;
   if (editId && !event.target.closest("a, button, input, select, textarea, label")) {
     go(`#/edit/${encodeURIComponent(editId)}`);
+    return;
+  }
+
+  const saleId = event.target.closest("[data-sale-open]")?.dataset.saleOpen;
+  if (saleId && !event.target.closest("a, button, input, select, textarea, label")) {
+    go(`#/sales/edit/${encodeURIComponent(saleId)}`);
+    return;
+  }
+
+  const wishId = event.target.closest("[data-wish-open]")?.dataset.wishOpen;
+  if (wishId && !event.target.closest("a, button, input, select, textarea, label")) {
+    go(`#/wishlist/edit/${encodeURIComponent(wishId)}`);
     return;
   }
 
@@ -1555,6 +2088,115 @@ document.querySelector("#shell").addEventListener("submit", async (event) => {
       setTimeout(() => {
         if (button.isConnected) button.textContent = "Save settings";
       }, 1200);
+    }
+    return;
+  }
+
+  if (event.target.id === "saleForm" && session?.kind === "sale") {
+    event.preventDefault();
+    const data = readSaleForm(event.target);
+    if (!data.item) {
+      showFormError("Add an item name.");
+      return;
+    }
+    if (!data.salePrice.ok || !data.regularPrice.ok) {
+      showFormError("Prices need to be zero or more, or left blank.");
+      return;
+    }
+    if (!data.saleStart || !data.saleEnd) {
+      showFormError("Add a sale start and a sale end.");
+      return;
+    }
+    if (data.saleEnd < data.saleStart) {
+      showFormError("Sale end needs to be on or after the start date.");
+      return;
+    }
+    if (data.link && !safeUrl(data.link)) {
+      showFormError("Link needs to start with http:// or https://.");
+      return;
+    }
+    const button = event.target.querySelector('button[type="submit"]');
+    if (button) button.disabled = true;
+    try {
+      const now = new Date().toISOString();
+      const id = session.id || crypto.randomUUID();
+      await saveSale({
+        id,
+        item: data.item,
+        store: data.store,
+        category: data.category,
+        salePrice: data.salePrice.value,
+        regularPrice: data.regularPrice.value,
+        currency: CURRENCIES.includes(data.currency) ? data.currency : settings.currency,
+        saleStart: data.saleStart,
+        saleEnd: data.saleEnd,
+        link: data.link,
+        notes: data.notes,
+        createdAt: session.record?.createdAt || now,
+        updatedAt: now,
+      });
+      await saveSessionPhoto(id);
+      await rememberStore(data.store);
+      await rememberCategory(data.category);
+      session = null;
+      go("#/sales");
+    } catch (error) {
+      console.error(error);
+      showFormError("Could not save that sale.");
+      if (button) button.disabled = false;
+    }
+    return;
+  }
+
+  if (event.target.id === "wishlistForm" && session?.kind === "wishlist") {
+    event.preventDefault();
+    const data = readWishForm(event.target);
+    if (!data.item) {
+      showFormError("Add an item name.");
+      return;
+    }
+    if (!data.price.ok) {
+      showFormError("Price needs to be zero or more, or left blank.");
+      return;
+    }
+    if (!Number.isInteger(data.quantity) || data.quantity < 1) {
+      showFormError("Quantity needs to be a whole number of at least 1.");
+      return;
+    }
+    if (data.link && !safeUrl(data.link)) {
+      showFormError("Link needs to start with http:// or https://.");
+      return;
+    }
+    const button = event.target.querySelector('button[type="submit"]');
+    if (button) button.disabled = true;
+    try {
+      const now = new Date().toISOString();
+      const id = session.id || crypto.randomUUID();
+      await saveWishlistItem({
+        id,
+        item: data.item,
+        store: data.store,
+        category: data.category,
+        price: data.price.value,
+        currency: CURRENCIES.includes(data.currency) ? data.currency : settings.currency,
+        quantity: data.quantity,
+        priority: ["Low", "Medium", "High"].includes(data.priority) ? data.priority : "Medium",
+        targetDate: data.targetDate,
+        link: data.link,
+        notes: data.notes,
+        purchased: data.purchased,
+        createdAt: session.record?.createdAt || now,
+        updatedAt: now,
+      });
+      await saveSessionPhoto(id);
+      await rememberStore(data.store);
+      await rememberCategory(data.category);
+      session = null;
+      go("#/wishlist");
+    } catch (error) {
+      console.error(error);
+      showFormError("Could not save that item.");
+      if (button) button.disabled = false;
     }
     return;
   }
@@ -1655,7 +2297,7 @@ document.querySelector("#shell").addEventListener("change", async (event) => {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    if (!confirm("Import replaces prices on this device. Continue?")) return;
+    if (!confirm("Import replaces prices on this device. A backup that includes Sale Items or Things to Buy also replaces those sections. An older backup leaves them as they are. Continue?")) return;
     try {
       const payload = JSON.parse(await file.text());
       settings = await importData(payload);
@@ -1686,6 +2328,8 @@ document.querySelector("#shell").addEventListener("change", async (event) => {
     for (const row of checks) {
       if (row.store === prev) await saveCheck({ ...row, store: next });
     }
+    await renameStoredField(listSales, saveSale, "store", prev, next);
+    await renameStoredField(listWishlist, saveWishlistItem, "store", prev, next);
     settings.stores[index] = next;
     if (storeFilter === prev) storeFilter = next;
     settings = await saveSettings(settings);
@@ -1695,6 +2339,26 @@ document.querySelector("#shell").addEventListener("change", async (event) => {
   if (event.target.id === "storeFilter") {
     storeFilter = event.target.value || "all";
     await renderHome({ keepScroll: true, partial: true });
+    return;
+  }
+
+  if (event.target.id === "saleStatusFilter") {
+    saleStatusFilter = event.target.value || "all";
+    await renderSales();
+    return;
+  }
+
+  if (event.target.id === "wishFilter") {
+    wishFilter = event.target.value || "tobuy";
+    await renderWishlist();
+    return;
+  }
+
+  if (event.target.matches("[data-wish-bought]")) {
+    const id = event.target.dataset.wishBought;
+    const row = await getWishlistItem(id);
+    if (row) await saveWishlistItem({ ...row, purchased: event.target.checked });
+    await renderWishlist();
     return;
   }
 
@@ -1721,6 +2385,8 @@ document.querySelector("#shell").addEventListener("change", async (event) => {
     for (const row of checks) {
       if (row.category === prev) await saveCheck({ ...row, category: next });
     }
+    await renameStoredField(listSales, saveSale, "category", prev, next);
+    await renameStoredField(listWishlist, saveWishlistItem, "category", prev, next);
     settings.categories[index] = next;
     if (categoryFilter === prev) categoryFilter = next;
     settings = await saveSettings(settings);
@@ -1743,6 +2409,18 @@ document.querySelector("#shell").addEventListener("input", (event) => {
   if (event.target.id === "search") {
     query = event.target.value;
     renderHome({ keepScroll: true, partial: true });
+    return;
+  }
+  if (event.target.id === "saleSearch") {
+    saleQuery = event.target.value;
+    const start = event.target.selectionStart;
+    renderSales().then(() => restoreCaret("saleSearch", start));
+    return;
+  }
+  if (event.target.id === "wishSearch") {
+    wishQuery = event.target.value;
+    const start = event.target.selectionStart;
+    renderWishlist().then(() => restoreCaret("wishSearch", start));
     return;
   }
   if (event.target.id === "storeSearch") {
@@ -1836,10 +2514,32 @@ window.addEventListener("keydown", (event) => {
   if (event.key === "Escape") closeLightbox();
 });
 
+document.addEventListener("paste", async (event) => {
+  if (!session || (session.kind !== "sale" && session.kind !== "wishlist")) return;
+  if (!app.querySelector("#saleForm, #wishlistForm")) return;
+  const imageItem = [...(event.clipboardData?.items || [])].find((item) => item.type.startsWith("image/"));
+  if (!imageItem) return;
+  const file = imageItem.getAsFile();
+  if (!file) return;
+  event.preventDefault();
+  try {
+    const blob = await compressImage(file).catch(() => file);
+    session.photoBlob = blob;
+    session.removePhoto = false;
+    if (session.previewOwned && session.previewUrl) URL.revokeObjectURL(session.previewUrl);
+    session.previewUrl = URL.createObjectURL(blob);
+    session.previewOwned = true;
+    setPreview(session.previewUrl);
+  } catch (error) {
+    console.error(error);
+    showFormError("Could not read that image.");
+  }
+});
+
 window.addEventListener("hashchange", route);
 
 if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register("./sw.js?v=15", { updateViaCache: "none" }).then((reg) => reg.update());
+  navigator.serviceWorker.register("./sw.js?v=16", { updateViaCache: "none" }).then((reg) => reg.update());
 }
 
 applyTheme(localStorage.getItem("vspt-theme") || "light");

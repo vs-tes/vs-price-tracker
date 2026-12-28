@@ -26,6 +26,8 @@ Prices, photos, and stores stay **on this device** (IndexedDB). They are not sto
 - Photo on each price (shelf, tag, or product)
 - Light and dark theme, currency (JPY, PHP, USD), editable store list
 - Export / import backup (JSON, photos included) and CSV
+- Sale Items: sales with start and end dates, an optional screenshot, and Upcoming, Active, or Expired status
+- Things to Buy: a shopping list with an optional image, store, price, quantity, priority, and a purchased checkbox
 - Works offline after the first load, including from the iPhone Home Screen
 
 ## iPhone or desktop
@@ -62,6 +64,7 @@ On an iPhone on the same Wi-Fi, open `http://YOUR-MAC-IP:8791` in Safari, then S
 4. **Edit** can change this check’s name only — pick **New item** for a variety. **Check again** starts a new price with today’s date. **Clone** copies the row as-is. History → **Rename all checks** changes every check with that name.
 5. **Settings** — theme, table freeze and column widths, currency, unit-price basis, stores, categories, and backup.
 6. Open an item name to see that item’s checks month by month. Rename lives there too.
+7. Use **Sale Items** for dated sales, and **Things to Buy** for a shopping list. Both stay on this device and are included in the JSON backup.
 
 ## Phone and this Mac
 

@@ -5,7 +5,7 @@
  */
 
 const DB_NAME = "vs-price-tracker";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 export const CURRENCIES = ["JPY", "PHP", "USD"];
 export const DEFAULT_CATEGORIES = ["Groceries", "Hardware", "Household"];
@@ -43,6 +43,12 @@ function openDb() {
       }
       if (!db.objectStoreNames.contains("settings")) {
         db.createObjectStore("settings", { keyPath: "id" });
+      }
+      if (!db.objectStoreNames.contains("sales")) {
+        db.createObjectStore("sales", { keyPath: "id" });
+      }
+      if (!db.objectStoreNames.contains("wishlist")) {
+        db.createObjectStore("wishlist", { keyPath: "id" });
       }
     };
     request.onsuccess = () => resolve(request.result);
@@ -96,6 +102,71 @@ export async function deleteCheck(id) {
   tx.objectStore("checks").delete(id);
   tx.objectStore("photos").delete(id);
   await txDone(tx);
+}
+
+async function listStore(name) {
+  const db = await openDb();
+  const tx = db.transaction(name, "readonly");
+  const rows = (await requestToPromise(tx.objectStore(name).getAll())) || [];
+  await txDone(tx);
+  return rows;
+}
+
+async function getStoreRow(name, id) {
+  const db = await openDb();
+  const tx = db.transaction(name, "readonly");
+  const row = (await requestToPromise(tx.objectStore(name).get(id))) || null;
+  await txDone(tx);
+  return row;
+}
+
+async function saveStoreRow(name, record) {
+  const row = { ...record, updatedAt: new Date().toISOString() };
+  const db = await openDb();
+  const tx = db.transaction(name, "readwrite");
+  tx.objectStore(name).put(row);
+  await txDone(tx);
+  return row;
+}
+
+async function deleteStoreRow(name, id) {
+  const db = await openDb();
+  const tx = db.transaction([name, "photos"], "readwrite");
+  tx.objectStore(name).delete(id);
+  tx.objectStore("photos").delete(id);
+  await txDone(tx);
+}
+
+export async function listSales() {
+  return listStore("sales");
+}
+
+export async function getSale(id) {
+  return getStoreRow("sales", id);
+}
+
+export async function saveSale(sale) {
+  return saveStoreRow("sales", sale);
+}
+
+export async function deleteSale(id) {
+  return deleteStoreRow("sales", id);
+}
+
+export async function listWishlist() {
+  return listStore("wishlist");
+}
+
+export async function getWishlistItem(id) {
+  return getStoreRow("wishlist", id);
+}
+
+export async function saveWishlistItem(item) {
+  return saveStoreRow("wishlist", item);
+}
+
+export async function deleteWishlistItem(id) {
+  return deleteStoreRow("wishlist", id);
 }
 
 export async function savePhoto(id, blob) {
@@ -243,13 +314,17 @@ async function listPhotosEncoded() {
 
 export async function exportData() {
   const checks = await listChecks();
+  const sales = await listSales();
+  const wishlist = await listWishlist();
   const settings = await getSettings();
   const photos = await listPhotosEncoded();
   return {
     app: "vs-price-tracker",
-    version: 2,
+    version: 3,
     exportedAt: new Date().toISOString(),
     checks,
+    sales,
+    wishlist,
     photos,
     settings: {
       theme: settings.theme,
@@ -269,18 +344,48 @@ export async function importData(payload) {
   if (payload?.app !== "vs-price-tracker" || !Array.isArray(payload.checks)) {
     throw new Error("Invalid backup file");
   }
+  const keepSales = !Array.isArray(payload.sales);
+  const keepWishlist = !Array.isArray(payload.wishlist);
+  const keptPhotos = [];
+  if (keepSales || keepWishlist) {
+    const ids = [];
+    if (keepSales) ids.push(...(await listSales()).map((row) => row.id));
+    if (keepWishlist) ids.push(...(await listWishlist()).map((row) => row.id));
+    for (const id of ids) {
+      const blob = await getPhoto(id);
+      if (blob) keptPhotos.push({ id, blob });
+    }
+  }
   const db = await openDb();
-  const tx = db.transaction(["checks", "photos"], "readwrite");
+  const stores = ["checks", "photos"];
+  if (!keepSales) stores.push("sales");
+  if (!keepWishlist) stores.push("wishlist");
+  const tx = db.transaction(stores, "readwrite");
   tx.objectStore("checks").clear();
   tx.objectStore("photos").clear();
   for (const row of payload.checks) {
     if (row?.id) tx.objectStore("checks").put(row);
+  }
+  if (!keepSales) {
+    tx.objectStore("sales").clear();
+    for (const row of payload.sales) {
+      if (row?.id) tx.objectStore("sales").put(row);
+    }
+  }
+  if (!keepWishlist) {
+    tx.objectStore("wishlist").clear();
+    for (const row of payload.wishlist) {
+      if (row?.id) tx.objectStore("wishlist").put(row);
+    }
   }
   await txDone(tx);
   for (const photo of payload.photos || []) {
     if (!photo?.id || !photo?.dataUrl) continue;
     const blob = await (await fetch(photo.dataUrl)).blob();
     await savePhoto(photo.id, blob);
+  }
+  for (const photo of keptPhotos) {
+    await savePhoto(photo.id, photo.blob);
   }
   if (payload.settings) return saveSettings(payload.settings);
   return getSettings();
